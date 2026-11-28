@@ -84,7 +84,8 @@ jobs:
           EXPECTED_SHA1="85EFC050123C89D9DA54763C70E6359DE107EAB2"
           test "$ACTUAL_SHA1" = "$EXPECTED_SHA1"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/numora-badging.txt
-          EXPECTED_VERSION_CODE="$(awk -F'= ' '/versionCode/ { gsub(/[^0-9]/, "", $2); print $2; exit }' app/build.gradle.kts)",          EXPECTED_VERSION_NAME="$(awk -F'"' '/versionName/ { print $2; exit }' app/build.gradle.kts)"
+          EXPECTED_VERSION_CODE="$(awk -F'= ' '/versionCode/ { gsub(/[^0-9]/, "", $2); print $2; exit }' app/build.gradle.kts)"
+          EXPECTED_VERSION_NAME="$(awk -F'"' '/versionName/ { print $2; exit }' app/build.gradle.kts)"
           grep -F "package: name='com.mobin.numora' versionCode='${EXPECTED_VERSION_CODE}' versionName='${EXPECTED_VERSION_NAME}'" /tmp/numora-badging.txt
           grep -F "sdkVersion:'21'" /tmp/numora-badging.txt
           grep -E "^application: .*icon='res/" /tmp/numora-badging.txt
