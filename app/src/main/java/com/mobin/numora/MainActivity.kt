@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -31,6 +30,13 @@ class MainActivity : android.app.Activity() {
     private var expression = ""
     private var lastEvaluated = false
     private var lastResult = "0"
+
+    // Reuse the formatter instead of allocating it on every keypad tap.
+    private val numberFormatter by lazy(LazyThreadSafetyMode.NONE) {
+        DecimalFormat("#,##0.##########", DecimalFormatSymbols(Locale.US)).apply {
+            isGroupingUsed = true
+        }
+    }
 
     private val backgroundColor = Color.rgb(11, 16, 32)
     private val surfaceColor = Color.rgb(20, 29, 48)
@@ -287,7 +293,7 @@ class MainActivity : android.app.Activity() {
         }
         if (lastEvaluated) lastEvaluated = false
         val last = expression.last()
-        if (last in listOf('+', '−', '×', '÷')) {
+        if (last == '+' || last == '−' || last == '×' || last == '÷') {
             if (operator == "−" && last != '−') {
                 expression += operator
             } else {
@@ -313,7 +319,8 @@ class MainActivity : android.app.Activity() {
         }
         if (start < end) {
             val previousIsUnaryMinus = start > 0 && expression[start - 1] == '−' &&
-                (start == 1 || expression[start - 2] in listOf('+', '−', '×', '÷', '('))
+                (start == 1 || expression[start - 2] == '+' || expression[start - 2] == '−' ||
+                    expression[start - 2] == '×' || expression[start - 2] == '÷' || expression[start - 2] == '(')
             expression = if (previousIsUnaryMinus) {
                 expression.removeRange(start - 1, start)
             } else {
@@ -350,29 +357,48 @@ class MainActivity : android.app.Activity() {
 
     private fun renderDisplay() {
         expressionView.text = if (expression.isEmpty()) "0" else expression
-        val preview = if (expression.isBlank()) {
-            "0"
-        } else {
-            try {
-                formatNumber(ExpressionParser(expression).parse())
-            } catch (_: Exception) {
-                ""
-            }
-        }
+
+        // Avoid parsing incomplete input (for example, immediately after an operator).
         if (lastEvaluated) {
             resultView.text = "= $lastResult"
-        } else {
-            resultView.text = if (preview.isEmpty()) " " else "= $preview"
+            return
         }
+        if (expression.isBlank()) {
+            resultView.text = "= 0"
+            return
+        }
+        if (!isPreviewReady(expression)) {
+            resultView.text = " "
+            return
+        }
+
+        val preview = try {
+            formatNumber(ExpressionParser(expression).parse())
+        } catch (_: Exception) {
+            ""
+        }
+        resultView.text = if (preview.isEmpty()) " " else "= $preview"
+    }
+
+    private fun isPreviewReady(value: String): Boolean {
+        var depth = 0
+        for (character in value) {
+            when (character) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth < 0) return false
+                }
+            }
+        }
+        val last = value.lastOrNull() ?: return false
+        return depth == 0 && (last.isDigit() || last == ')' || last == '%')
     }
 
     private fun formatNumber(number: Double): String {
         if (!number.isFinite()) throw ArithmeticException("Non-finite result")
         val safe = if (abs(number) < 0.0000000001) 0.0 else number
-        val symbols = DecimalFormatSymbols(Locale.US)
-        val formatter = DecimalFormat("#,##0.##########", symbols)
-        formatter.isGroupingUsed = true
-        return formatter.format(safe)
+        return numberFormatter.format(safe)
     }
 
     private fun addHistory(input: String, output: String) {
@@ -448,11 +474,17 @@ class MainActivity : android.app.Activity() {
 }
 
 private class ExpressionParser(source: String) {
-    private val input = source
-        .replace("×", "*")
-        .replace("÷", "/")
-        .replace("−", "-")
-        .replace(" ", "")
+    private val input = buildString(source.length) {
+        for (character in source) {
+            when (character) {
+                '×' -> append('*')
+                '÷' -> append('/')
+                '−' -> append('-')
+                ' ' -> Unit
+                else -> append(character)
+            }
+        }
+    }
     private var position = 0
 
     fun parse(): Double {
