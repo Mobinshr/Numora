@@ -1,6 +1,15 @@
 package com.mobin.numora
 
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import java.net.HttpURLConnection
+import java.net.URL
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -26,6 +35,24 @@ class MainActivity : android.app.Activity() {
     private lateinit var expressionView: TextView
     private lateinit var resultView: TextView
     private lateinit var preferences: android.content.SharedPreferences
+    private var receiverRegistered = false
+    private var updateDialogShowing = false
+
+    private val downloadCompleteReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            val expectedId = preferences.getLong("update_download_id", -2L)
+            if (completedId == expectedId) handleDownloadedApk(completedId)
+        }
+    }
+
+    companion object {
+        private const val REQUEST_UNKNOWN_SOURCES = 4102
+        private const val UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000L
+        private const val LATEST_RELEASE_API =
+            "https://api.github.com/repos/Mobinshr/Numora/releases/latest"
+    }
 
     private var expression = ""
     private var lastEvaluated = false
@@ -53,6 +80,8 @@ class MainActivity : android.app.Activity() {
         window.decorView.systemUiVisibility = 0
         setContentView(createScreen())
         renderDisplay()
+        registerDownloadReceiver()
+        checkForUpdates(silent = true)
     }
 
     private fun createScreen(): View {
@@ -85,9 +114,15 @@ class MainActivity : android.app.Activity() {
         })
         header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        val updateButton = smallAction("↻", "بررسی به‌روزرسانی") {
+            checkForUpdates(silent = false)
+        }
+        header.addView(updateButton, LinearLayout.LayoutParams(dp(44), dp(46)).apply {
+            marginStart = dp(6)
+        })
         val historyButton = smallAction("↶", "تاریخچه") { showHistory() }
         header.addView(historyButton, LinearLayout.LayoutParams(dp(48), dp(46)).apply {
-            marginStart = dp(8)
+            marginStart = dp(6)
         })
         root.addView(header, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
@@ -461,6 +496,197 @@ class MainActivity : android.app.Activity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Numora result", value))
         Toast.makeText(this, "نتیجه کپی شد", Toast.LENGTH_SHORT).show()
+    }
+
+
+    private fun registerDownloadReceiver() {
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(downloadCompleteReceiver, filter)
+        }
+        receiverRegistered = true
+    }
+
+    private fun checkForUpdates(silent: Boolean) {
+        val lastCheck = preferences.getLong("last_update_check", 0L)
+        if (silent && System.currentTimeMillis() - lastCheck < UPDATE_CHECK_INTERVAL) return
+
+        Thread {
+            try {
+                val connection = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    instanceFollowRedirects = true
+                }
+                val response = try {
+                    if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                        throw IllegalStateException("HTTP ${connection.responseCode}")
+                    }
+                    JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                } finally {
+                    connection.disconnect()
+                }
+
+                val releaseName = response.optString("name")
+                val releaseBody = response.optString("body")
+                val remoteVersion = Regex("(?im)^App version:\\s*([0-9]+(?:\\.[0-9]+)*)")
+                    .find(releaseBody)?.groupValues?.get(1)
+                    ?: Regex("[0-9]+(?:\\.[0-9]+)+").find(releaseName)?.value
+                    ?: throw IllegalStateException("نسخه انتشار پیدا نشد")
+
+                val assets = response.optJSONArray("assets") ?: JSONArray()
+                var apkUrl: String? = null
+                for (index in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(index) ?: continue
+                    if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                        if (apkUrl != null) break
+                    }
+                }
+                val downloadUrl = apkUrl ?: throw IllegalStateException("فایل APK در انتشار پیدا نشد")
+                preferences.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
+
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (isVersionNewer(remoteVersion, BuildConfig.VERSION_NAME)) {
+                        showUpdateDialog(remoteVersion, releaseBody, downloadUrl)
+                    } else if (!silent) {
+                        Toast.makeText(this, "Numora به‌روز است", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (error: Exception) {
+                if (!silent) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, "بررسی به‌روزرسانی ناموفق بود؛ اینترنت را بررسی کن", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun isVersionNewer(remote: String, current: String): Boolean {
+        val remoteParts = remote.split(".").map { it.toIntOrNull() ?: 0 }
+        val currentParts = current.split(".").map { it.toIntOrNull() ?: 0 }
+        for (index in 0 until maxOf(remoteParts.size, currentParts.size)) {
+            val remotePart = remoteParts.getOrElse(index) { 0 }
+            val currentPart = currentParts.getOrElse(index) { 0 }
+            if (remotePart != currentPart) return remotePart > currentPart
+        }
+        return false
+    }
+
+    private fun showUpdateDialog(version: String, releaseBody: String, downloadUrl: String) {
+        if (updateDialogShowing) return
+        updateDialogShowing = true
+        val notes = releaseBody.lineSequence()
+            .filterNot {
+                it.trim().startsWith("App version:", true) ||
+                    it.trim().startsWith("Version code:", true) ||
+                    it.trim().startsWith("Package:", true) ||
+                    it.trim().startsWith("Minimum Android:", true) ||
+                    it.trim().startsWith("Commit:", true)
+            }
+            .joinToString("\n").trim().ifBlank { "بهبود عملکرد و رفع اشکالات" }
+
+        AlertDialog.Builder(this)
+            .setTitle("نسخه جدید Numora")
+            .setMessage("نسخه $version منتشر شده است.\n\n$notes\n\nمایلی آن را دریافت و نصب کنی؟")
+            .setPositiveButton("دانلود و نصب") { _, _ -> requestInstallPermissionAndDownload(downloadUrl) }
+            .setNegativeButton("بعداً", null)
+            .setOnDismissListener { updateDialogShowing = false }
+            .show()
+    }
+
+    private fun requestInstallPermissionAndDownload(downloadUrl: String) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            preferences.edit().putString("pending_update_url", downloadUrl).apply()
+            val settingsIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            startActivityForResult(settingsIntent, REQUEST_UNKNOWN_SOURCES)
+            Toast.makeText(this, "اجازه نصب برنامه از این منبع را فعال کن", Toast.LENGTH_LONG).show()
+            return
+        }
+        startApkDownload(downloadUrl)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_UNKNOWN_SOURCES) {
+            val pendingUrl = preferences.getString("pending_update_url", null)
+            preferences.edit().remove("pending_update_url").apply()
+            if (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) {
+                if (!pendingUrl.isNullOrBlank()) startApkDownload(pendingUrl)
+            } else {
+                Toast.makeText(this, "اجازه نصب فعال نشد", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun startApkDownload(downloadUrl: String) {
+        try {
+            val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                .setTitle("به‌روزرسانی Numora")
+                .setDescription("در حال دریافت فایل نصب")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(
+                    this,
+                    Environment.DIRECTORY_DOWNLOADS,
+                    "Numora-update.apk"
+                )
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val downloadId = manager.enqueue(request)
+            preferences.edit().putLong("update_download_id", downloadId).apply()
+            Toast.makeText(this, "دانلود به‌روزرسانی شروع شد", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "شروع دانلود ممکن نشد", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun handleDownloadedApk(downloadId: Long) {
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val query = DownloadManager.Query().setFilterById(downloadId)
+        manager.query(query).use { cursor ->
+            if (!cursor.moveToFirst()) return
+            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                Toast.makeText(this, "دانلود به‌روزرسانی ناموفق بود", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        val apkUri = manager.getUriForDownloadedFile(downloadId)
+        if (apkUri == null) {
+            Toast.makeText(this, "فایل دانلودشده پیدا نشد", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "باز کردن نصب‌کننده اندروید ممکن نشد", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onDestroy() {
+        if (receiverRegistered) {
+            unregisterReceiver(downloadCompleteReceiver)
+            receiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     private fun rounded(color: Int, radius: Int): GradientDrawable {
