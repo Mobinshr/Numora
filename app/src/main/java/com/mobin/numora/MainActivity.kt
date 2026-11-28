@@ -554,7 +554,7 @@ class MainActivity : android.app.Activity() {
 
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (isVersionNewer(remoteVersion, BuildConfig.VERSION_NAME)) {
+                    val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"\n                    if (isVersionNewer(remoteVersion, installedVersion)) {
                         showUpdateDialog(remoteVersion, releaseBody, downloadUrl)
                     } else if (!silent) {
                         Toast.makeText(this, "Numora به‌روز است", Toast.LENGTH_SHORT).show()
