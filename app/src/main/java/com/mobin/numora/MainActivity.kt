@@ -529,7 +529,7 @@ class MainActivity : android.app.Activity() {
                 }
                 val response = try {
                     if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                        throw IllegalStateException("HTTP \${connection.responseCode}")
+                        throw IllegalStateException("HTTP " + connection.responseCode)
                     }
                     JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 } finally {
@@ -538,17 +538,17 @@ class MainActivity : android.app.Activity() {
 
                 val releaseName = response.optString("name")
                 val releaseBody = response.optString("body")
-                val remoteVersion = Regex("(?im)^App version:\\\\s*([0-9]+(?:\\\\.[0-9]+)*)")
+                val remoteVersion = Regex("(?im)^App version:\\s*([0-9]+(?:\\.[0-9]+)*)")
                     .find(releaseBody)?.groupValues?.get(1)
-                    ?: Regex("[0-9]+(?:\\\\.[0-9]+)+").find(releaseName)?.value
+                    ?: Regex("[0-9]+(?:\\.[0-9]+)+").find(releaseName)?.value
                     ?: throw IllegalStateException("نسخه انتشار پیدا نشد")
-                val remotePackage = Regex("(?im)^Package:\\\\s*(\\\\S+)").find(releaseBody)
+                val remotePackage = Regex("(?im)^Package:\\s*(\\S+)").find(releaseBody)
                     ?.groupValues?.get(1)
                     ?: throw IllegalStateException("شناسه برنامه در انتشار پیدا نشد")
                 if (remotePackage != packageName) {
                     throw SecurityException("این به‌روزرسانی برای Numora نیست")
                 }
-                val remoteVersionCode = Regex("(?im)^Version code:\\\\s*(\\\\d+)")
+                val remoteVersionCode = Regex("(?im)^Version code:\\s*(\\d+)")
                     .find(releaseBody)?.groupValues?.get(1)?.toLongOrNull()
                     ?: throw IllegalStateException("کد نسخه در انتشار پیدا نشد")
 
