@@ -26,4 +26,19 @@ class ExpressionParserTest {
             ExpressionParser("10÷0").parse()
         }
     }
+
+    @Test
+    fun additionUsesRelativePercentage() {
+        assertEquals(220.0, ExpressionParser("200+10%").parse(), 0.000001)
+    }
+
+    @Test
+    fun subtractionUsesRelativePercentage() {
+        assertEquals(180.0, ExpressionParser("200-10%").parse(), 0.000001)
+    }
+
+    @Test
+    fun multiplicationUsesFractionalPercentage() {
+        assertEquals(20.0, ExpressionParser("200×10%").parse(), 0.000001)
+    }
 }

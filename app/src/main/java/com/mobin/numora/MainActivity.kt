@@ -788,6 +788,7 @@ internal class ExpressionParser(source: String) {
         }
     }
     private var position = 0
+    private var lastValueWasPercent = false
 
     fun parse(): Double {
         val value = parseExpression()
@@ -799,38 +800,39 @@ internal class ExpressionParser(source: String) {
     private fun parseExpression(): Double {
         var value = parseTerm()
         while (position < input.length) {
-            value = when (input[position]) {
-                '+' -> {
-                    position++
-                    value + parseTerm()
-                }
-                '-' -> {
-                    position++
-                    value - parseTerm()
-                }
-                else -> return value
+            val operator = input[position]
+            if (operator != '+' && operator != '-') return value
+            position++
+            val right = parseTerm()
+            value = when (operator) {
+                '+' -> value + if (lastValueWasPercent) value * right else right
+                '-' -> value - if (lastValueWasPercent) value * right else right
+                else -> value
             }
+            lastValueWasPercent = false
         }
         return value
     }
 
     private fun parseTerm(): Double {
         var value = parseUnary()
+        var isPercent = lastValueWasPercent
         while (position < input.length) {
             value = when (input[position]) {
                 '*' -> {
                     position++
-                    value * parseUnary()
+                    value * parseUnary().also { isPercent = false }
                 }
                 '/' -> {
                     position++
-                    val divisor = parseUnary()
+                    val divisor = parseUnary().also { isPercent = false }
                     if (divisor == 0.0) throw ArithmeticException("Division by zero")
                     value / divisor
                 }
-                else -> return value
+                else -> return value.also { lastValueWasPercent = isPercent }
             }
         }
+        lastValueWasPercent = isPercent
         return value
     }
 
@@ -844,10 +846,13 @@ internal class ExpressionParser(source: String) {
             return -parseUnary()
         }
         var value = parsePrimary()
+        var isPercent = false
         while (position < input.length && input[position] == '%') {
             position++
             value /= 100.0
+            isPercent = true
         }
+        lastValueWasPercent = isPercent
         return value
     }
 

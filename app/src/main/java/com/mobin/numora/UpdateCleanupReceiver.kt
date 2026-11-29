@@ -17,7 +17,7 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
                 (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)
             }
         }
-        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Numora-update.apk").delete()
+        context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "Numora-update.apk").delete() }
         preferences.edit()
             .remove("update_download_id")
             .remove("pending_update_url")
