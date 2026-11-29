@@ -11,8 +11,8 @@ android {
         applicationId = "com.mobin.numora"
         minSdk = 21
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
     }
 
     signingConfigs {
@@ -49,3 +49,7 @@ android {
     }
 }
 
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}

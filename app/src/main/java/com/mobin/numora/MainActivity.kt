@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import java.io.File
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 import android.content.ClipData
@@ -522,11 +524,12 @@ class MainActivity : android.app.Activity() {
                     readTimeout = 15000
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("User-Agent", "Numora-Android-Updater")
                     instanceFollowRedirects = true
                 }
                 val response = try {
                     if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                        throw IllegalStateException("HTTP ${connection.responseCode}")
+                        throw IllegalStateException("HTTP \${connection.responseCode}")
                     }
                     JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 } finally {
@@ -535,33 +538,61 @@ class MainActivity : android.app.Activity() {
 
                 val releaseName = response.optString("name")
                 val releaseBody = response.optString("body")
-                val remoteVersion = Regex("(?im)^App version:\\s*([0-9]+(?:\\.[0-9]+)*)")
+                val remoteVersion = Regex("(?im)^App version:\\\\s*([0-9]+(?:\\\\.[0-9]+)*)")
                     .find(releaseBody)?.groupValues?.get(1)
-                    ?: Regex("[0-9]+(?:\\.[0-9]+)+").find(releaseName)?.value
+                    ?: Regex("[0-9]+(?:\\\\.[0-9]+)+").find(releaseName)?.value
                     ?: throw IllegalStateException("نسخه انتشار پیدا نشد")
+                val remotePackage = Regex("(?im)^Package:\\\\s*(\\\\S+)").find(releaseBody)
+                    ?.groupValues?.get(1)
+                    ?: throw IllegalStateException("شناسه برنامه در انتشار پیدا نشد")
+                if (remotePackage != packageName) {
+                    throw SecurityException("این به‌روزرسانی برای Numora نیست")
+                }
+                val remoteVersionCode = Regex("(?im)^Version code:\\\\s*(\\\\d+)")
+                    .find(releaseBody)?.groupValues?.get(1)?.toLongOrNull()
+                    ?: throw IllegalStateException("کد نسخه در انتشار پیدا نشد")
 
                 val assets = response.optJSONArray("assets") ?: JSONArray()
                 var apkUrl: String? = null
+                var expectedSha256: String? = null
                 for (index in 0 until assets.length()) {
                     val asset = assets.optJSONObject(index) ?: continue
-                    if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
-                        if (apkUrl != null) break
+                    if (asset.optString("name") != "app-release.apk") continue
+                    val candidate = asset.optString("browser_download_url")
+                    if (!candidate.startsWith("https://github.com/Mobinshr/Numora/releases/download/")) {
+                        throw SecurityException("نشانی دانلود معتبر نیست")
                     }
+                    val digest = asset.optString("digest").removePrefix("sha256:").lowercase(Locale.US)
+                    if (!digest.matches(Regex("[a-f0-9]{64}"))) {
+                        throw IllegalStateException("SHA-256 فایل APK در انتشار موجود نیست")
+                    }
+                    apkUrl = candidate
+                    expectedSha256 = digest
+                    break
                 }
                 val downloadUrl = apkUrl ?: throw IllegalStateException("فایل APK در انتشار پیدا نشد")
+                val sha256 = expectedSha256 ?: throw IllegalStateException("هش فایل APK موجود نیست")
                 preferences.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
 
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
-                    if (isVersionNewer(remoteVersion, installedVersion)) {
+                    @Suppress("DEPRECATION")
+                    val installed = packageManager.getPackageInfo(packageName, 0)
+                    val installedVersion = installed.versionName ?: "0.0.0"
+                    @Suppress("DEPRECATION")
+                    val installedCode = installed.versionCode.toLong()
+                    if (remoteVersionCode > installedCode && isVersionNewer(remoteVersion, installedVersion)) {
+                        preferences.edit()
+                            .putString("pending_update_sha256", sha256)
+                            .putString("pending_update_package", remotePackage)
+                            .putLong("pending_update_version_code", remoteVersionCode)
+                            .apply()
                         showUpdateDialog(remoteVersion, releaseBody, downloadUrl)
                     } else if (!silent) {
                         Toast.makeText(this, "Numora به‌روز است", Toast.LENGTH_SHORT).show()
                     }
                 }
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 if (!silent) {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
@@ -658,28 +689,72 @@ class MainActivity : android.app.Activity() {
     private fun handleDownloadedApk(downloadId: Long) {
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val query = DownloadManager.Query().setFilterById(downloadId)
-        manager.query(query).use { cursor ->
-            if (!cursor.moveToFirst()) return
-            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            if (status != DownloadManager.STATUS_SUCCESSFUL) {
-                Toast.makeText(this, "دانلود به‌روزرسانی ناموفق بود", Toast.LENGTH_LONG).show()
-                return
-            }
+        val successful = manager.query(query).use { cursor ->
+            cursor.moveToFirst() &&
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) ==
+                DownloadManager.STATUS_SUCCESSFUL
         }
-        val apkUri = manager.getUriForDownloadedFile(downloadId)
-        if (apkUri == null) {
-            Toast.makeText(this, "فایل دانلودشده پیدا نشد", Toast.LENGTH_LONG).show()
+        if (!successful) {
+            rejectDownloadedApk(manager, downloadId, "دانلود به‌روزرسانی ناموفق بود")
             return
         }
+
+        val apkFile = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Numora-update.apk")
         try {
+            if (!apkFile.isFile || apkFile.length() <= 0L) {
+                throw IllegalStateException("فایل دانلودشده پیدا نشد")
+            }
+            val expectedSha = preferences.getString("pending_update_sha256", null)
+                ?: throw SecurityException("هش معتبر برای فایل وجود ندارد")
+            val digest = MessageDigest.getInstance("SHA-256")
+            apkFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                throw SecurityException("اعتبارسنجی SHA-256 فایل ناموفق بود")
+            }
+
+            @Suppress("DEPRECATION")
+            val archive = packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                ?: throw IllegalStateException("فایل دانلودشده APK معتبر نیست")
+            val expectedPackage = preferences.getString("pending_update_package", null)
+            val expectedVersionCode = preferences.getLong("pending_update_version_code", -1L)
+            @Suppress("DEPRECATION")
+            val archiveVersionCode = archive.versionCode.toLong()
+            if (archive.packageName != packageName || archive.packageName != expectedPackage ||
+                archiveVersionCode != expectedVersionCode
+            ) {
+                throw SecurityException("مشخصات APK با نسخه رسمی Numora مطابقت ندارد")
+            }
+
+            val apkUri = manager.getUriForDownloadedFile(downloadId)
+                ?: throw IllegalStateException("نشانی فایل دانلودشده پیدا نشد")
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(installIntent)
-        } catch (_: Exception) {
-            Toast.makeText(this, "باز کردن نصب‌کننده اندروید ممکن نشد", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            rejectDownloadedApk(manager, downloadId, error.message ?: "اعتبارسنجی فایل ناموفق بود")
         }
+    }
+
+    private fun rejectDownloadedApk(manager: DownloadManager, downloadId: Long, reason: String) {
+        manager.remove(downloadId)
+        File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Numora-update.apk").delete()
+        preferences.edit()
+            .remove("update_download_id")
+            .remove("pending_update_sha256")
+            .remove("pending_update_package")
+            .remove("pending_update_version_code")
+            .apply()
+        Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
@@ -700,7 +775,7 @@ class MainActivity : android.app.Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 }
 
-private class ExpressionParser(source: String) {
+internal class ExpressionParser(source: String) {
     private val input = buildString(source.length) {
         for (character in source) {
             when (character) {

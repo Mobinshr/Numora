@@ -2,12 +2,15 @@
 
 **Numora — Smart Calculator** is a lightweight native Android calculator.
 
+**Current release:** 1.0.3 (versionCode 4).
+
 ## First release
 
 - Standard arithmetic with operator precedence and parentheses
 - Live result preview
 - Percent and sign toggle
-- Calculation history stored locally
+- Calculation history stored locally (last 30 calculations)
+- In-app updater validates the official package ID, version code and SHA-256 digest before opening Android's installer; downloaded update files are cleaned after package replacement
 - Copy result to clipboard
 - Dark, distraction-free interface
 - Minimum Android 5.0 (API 21)
