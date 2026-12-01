@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val sentryDsn = (project.findProperty("SENTRY_DSN") as String?)
+    ?: System.getenv("SENTRY_DSN").orEmpty()
+
 android {
     namespace = "com.mobin.numora"
     compileSdk = 35
@@ -13,6 +16,11 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "1.0.5"
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {
@@ -56,12 +64,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
-
 dependencies {
+    implementation("io.sentry:sentry-android:8.66.0")
     testImplementation("junit:junit:4.13.2")
 }
