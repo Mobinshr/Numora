@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Verify release version and README metadata
-        run: python3 .github/scripts/check_release_metadata.py --gradle-file app/build.gradle.kts
+        run: python3 .github/scripts/check_release_metadata.py --gradle-file app/build.gradle.kts --apk-prefix numora
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -173,7 +173,7 @@ jobs:
           name: Numora-APK
           path: release-assets
 
-      - name: Publish latest APK
+      - name: Publish versioned release
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -183,11 +183,26 @@ jobs:
           VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' app/build.gradle.kts)
           test -n "$VERSION_NAME"
           test -n "$VERSION_CODE"
+          TAG="v$VERSION_NAME"
+          APK_NAME="numora-v${VERSION_NAME}.apk"
+          cp release-assets/app-release.apk "release-assets/$APK_NAME"
 
-          NOTES=$(printf 'Numora Smart Calculator.\n\nApp version: %s\nVersion code: %s\nPackage: com.mobin.numora\nMinimum Android: 5.0 (API 21)\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")
-          if gh release view latest --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release upload latest release-assets/app-release.apk --repo "$REPOSITORY" --clobber
-            gh release edit latest --repo "$REPOSITORY" --title "Numora $VERSION_NAME (Latest)" --notes "$NOTES" --latest
+          NOTES=$(printf 'Numora Smart Calculator versioned release.\n\nApp version: %s\nVersion code: %s\nPackage: com.mobin.numora\nMinimum Android: 5.0 (API 21)\nRelease tag: %s\nAPK file: %s\nCompatibility asset: app-release.apk\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$TAG" "$APK_NAME" "$GITHUB_SHA")
+
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/app-release.apk "release-assets/$APK_NAME" --repo "$REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$REPOSITORY" --title "Numora $TAG" --notes "$NOTES" --latest
           else
-            gh release create latest release-assets/app-release.apk --repo "$REPOSITORY" --title "Numora $VERSION_NAME (Latest)" --notes "$NOTES" --latest
+            gh release create "$TAG" release-assets/app-release.apk "release-assets/$APK_NAME" \
+              --repo "$REPOSITORY" \
+              --title "Numora $TAG" \
+              --notes "$NOTES" \
+              --latest
           fi
+
+          while IFS= read -r old_tag; do
+            [ -z "$old_tag" ] && continue
+            if [ "$old_tag" != "$TAG" ]; then
+              gh release delete "$old_tag" --repo "$REPOSITORY" --cleanup-tag --yes || true
+            fi
+          done < <(gh release list --repo "$REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
