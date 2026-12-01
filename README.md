@@ -2,9 +2,9 @@
 
 **Numora — Smart Calculator** is a lightweight native Android calculator.
 
-**Current release:** 1.0.4 (versionCode 5).
+**Current release:** 1.0.5 (versionCode 6).
 
-## First release
+## Features
 
 - Standard arithmetic with operator precedence and parentheses
 - Live result preview
@@ -22,4 +22,4 @@ Built with Kotlin and native Android Views. No WebView and no third-party runtim
 
 The project uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21 and compile SDK 35.
 
-GitHub Actions expects the repository secret `ANDROID_DEBUG_KEYSTORE_BASE64`, containing the stable keystore used by the other Mobinshr apps. The workflow verifies its certificate before producing and publishing the APK.
+GitHub Actions uses the shared `MOBIN_APPS_SIGNING_BUNDLE` repository secret to restore the permanent Mobin Apps signing key. The workflow runs calculator unit tests, compiles the release Kotlin source, builds the optimized APK, and verifies the APK signature before publishing it.
