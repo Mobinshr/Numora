@@ -36,6 +36,18 @@ def main() -> int:
         print("::error::versionCode must be a positive integer")
         return 1
 
+    min_sdk_match = re.search(r"\bminSdk\s*(?:=)?\s*(\d+)", gradle_text)
+    if not min_sdk_match:
+        print(f"::error::Could not read minSdk from {gradle_path}")
+        return 1
+    min_sdk = int(min_sdk_match.group(1))
+    minimum_android_line = re.search(r"(?m)^- Minimum Android ([^\r\n]+)$", readme_text)
+    api_match = re.search(r"\bAPI\s*(\d+)\b", minimum_android_line.group(1)) if minimum_android_line else None
+    if not api_match or int(api_match.group(1)) != min_sdk:
+        print("::error::README minimum Android API does not match Gradle minSdk: "
+              f"expected API {min_sdk}.")
+        return 1
+
     same_line_patterns = (
         re.compile(
             re.escape(version_name)
@@ -74,7 +86,7 @@ def main() -> int:
             print(f"::error::README release APK must be {expected_apk}")
             return 1
 
-    print(f"Release metadata verified: {version_name} (versionCode {version_code}).")
+    print(f"Release metadata verified: {version_name} (versionCode {version_code}, minSdk API {min_sdk}).")
     return 0
 
 
