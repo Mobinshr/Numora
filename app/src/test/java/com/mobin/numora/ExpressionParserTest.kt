@@ -11,6 +11,11 @@ class ExpressionParserTest {
     }
 
     @Test
+    fun repeatedThreeDigitMultiplicationReturnsExpectedResult() {
+        assertEquals(12321.0, ExpressionParser("111×111").parse(), 0.000001)
+    }
+
+    @Test
     fun parenthesesOverridePrecedence() {
         assertEquals(20.0, ExpressionParser("(2+3)×4").parse(), 0.000001)
     }
