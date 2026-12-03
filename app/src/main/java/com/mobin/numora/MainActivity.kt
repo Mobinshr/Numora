@@ -21,13 +21,17 @@ import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.PopupMenu
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -43,6 +47,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var preferences: android.content.SharedPreferences
     private var receiverRegistered = false
     private var updateDialogShowing = false
+    private var menuPopup: PopupWindow? = null
 
     private val downloadCompleteReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -178,38 +183,191 @@ class MainActivity : android.app.Activity() {
             isClickable = true
             isFocusable = true
             background = rippleRounded(Color.TRANSPARENT, dp(23), Color.TRANSPARENT)
-            setOnClickListener { showMainMenu(this) }
+            setOnClickListener {
+                if (menuPopup?.isShowing == true) {
+                    menuPopup?.dismiss()
+                } else {
+                    showMainMenu(this)
+                }
+            }
         }
     }
 
     private fun showMainMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            menu.add("تاریخچه محاسبات").setOnMenuItemClickListener {
-                showHistory()
-                true
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(27, 29, 34))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(48, 255, 255, 255))
             }
-            menu.add("کپی نتیجه").setOnMenuItemClickListener {
-                copyResult()
-                true
-            }
-            menu.add("تغییر علامت عدد  ±").setOnMenuItemClickListener {
-                toggleSign()
-                renderDisplay()
-                true
-            }
-            menu.add("بررسی به‌روزرسانی").setOnMenuItemClickListener {
-                checkForUpdates(silent = false)
-                true
-            }
-            menu.add("درباره Numora").setOnMenuItemClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Numora")
-                    .setMessage("ماشین‌حساب ساده و دقیق\nنسخه ${BuildConfig.VERSION_NAME}")
-                    .setPositiveButton("باشه", null)
-                    .show()
-                true
-            }
-        }.show()
+            elevation = dp(18).toFloat()
+            clipToPadding = false
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(2), dp(4), dp(12))
+        }
+        val mark = TextView(this).apply {
+            text = "N"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = rounded(accentColor, dp(14))
+        }
+        header.addView(mark, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+        }
+        heading.addView(TextView(this).apply {
+            text = "Numora"
+            textSize = 16f
+            setTextColor(primaryText)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        heading.addView(TextView(this).apply {
+            text = "میانبرهای ماشین‌حساب"
+            textSize = 11f
+            setTextColor(secondaryText)
+        })
+        header.addView(heading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME}"
+            textSize = 10f
+            setTextColor(Color.rgb(166, 194, 245))
+            gravity = Gravity.CENTER
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = rounded(Color.rgb(35, 48, 70), dp(12))
+        })
+        card.addView(header)
+
+        card.addView(View(this).apply {
+            setBackgroundColor(Color.argb(35, 255, 255, 255))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            bottomMargin = dp(8)
+        })
+
+        val popup = PopupWindow(card, dp(282), ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = true
+            elevation = dp(18).toFloat()
+        }
+        menuPopup = popup
+        popup.setOnDismissListener {
+            if (menuPopup === popup) menuPopup = null
+            anchor.animate()
+                .rotation(0f)
+                .setDuration(180)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+
+        card.addView(menuOption("◷", "تاریخچه محاسبات", "۳۰ محاسبه اخیر", popup) {
+            showHistory()
+        })
+        card.addView(menuOption("▣", "کپی نتیجه", "کپی عدد یا حاصل محاسبه", popup) {
+            copyResult()
+        })
+        card.addView(menuOption("±", "تغییر علامت عدد", "مثبت یا منفی کردن عدد", popup) {
+            toggleSign()
+            renderDisplay()
+        })
+        card.addView(menuOption("↻", "بررسی به‌روزرسانی", "بررسی نسخه جدید برنامه", popup) {
+            checkForUpdates(silent = false)
+        })
+        card.addView(menuOption("ⓘ", "درباره Numora", "اطلاعات و نسخه برنامه", popup) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Numora")
+                .setMessage("ماشین‌حساب ساده و دقیق\nنسخه ${BuildConfig.VERSION_NAME}")
+                .setPositiveButton("باشه", null)
+                .show()
+        })
+
+        anchor.animate()
+            .rotation(90f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        popup.showAsDropDown(anchor, 0, dp(8), Gravity.START)
+
+        card.alpha = 0f
+        card.translationY = -dp(9).toFloat()
+        card.scaleX = 0.96f
+        card.scaleY = 0.96f
+        card.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun menuOption(
+        icon: String,
+        title: String,
+        subtitle: String,
+        popup: PopupWindow,
+        action: () -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            minimumHeight = dp(58)
+            background = rippleRounded(Color.TRANSPARENT, dp(15), Color.TRANSPARENT)
+            isClickable = true
+            isFocusable = true
+        }
+
+        row.addView(TextView(this).apply {
+            text = icon
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(151, 185, 245))
+            background = rounded(Color.rgb(37, 48, 67), dp(13))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+        }
+        labels.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            setTextColor(primaryText)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        labels.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 10.5f
+            setTextColor(secondaryText)
+        })
+        row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(112, 119, 130))
+        }, LinearLayout.LayoutParams(dp(22), dp(42)))
+
+        row.setOnClickListener {
+            popup.dismiss()
+            action()
+        }
+        return row
     }
 
     private fun keyRow(labels: List<String>, bottomGap: Int = 9): LinearLayout {
@@ -302,6 +460,23 @@ class MainActivity : android.app.Activity() {
                 "MC" -> "پاک کردن حافظه"
                 "MR" -> "فراخوانی حافظه"
                 else -> label
+            }
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> view.animate()
+                        .scaleX(0.94f)
+                        .scaleY(0.94f)
+                        .setDuration(75)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(170)
+                        .setInterpolator(OvershootInterpolator(1.12f))
+                        .start()
+                }
+                false
             }
             setOnClickListener { onKey(label) }
         }
@@ -799,6 +974,8 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        menuPopup?.dismiss()
+        menuPopup = null
         if (receiverRegistered) {
             unregisterReceiver(downloadCompleteReceiver)
             receiverRegistered = false
