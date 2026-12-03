@@ -287,7 +287,7 @@ class MainActivity : android.app.Activity() {
         card.addView(menuOption("ⓘ", "درباره Numora", "اطلاعات و نسخه برنامه", popup) {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Numora")
-                .setMessage("ماشین‌حساب ساده و دقیق\\nنسخه ${BuildConfig.VERSION_NAME}")
+                .setMessage("ماشین‌حساب ساده و دقیق\nنسخه ${BuildConfig.VERSION_NAME}")
                 .setPositiveButton("باشه", null)
                 .show()
         })
