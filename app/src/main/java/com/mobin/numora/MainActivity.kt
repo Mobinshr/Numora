@@ -16,6 +16,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +27,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -36,7 +39,6 @@ import kotlin.math.abs
 
 class MainActivity : android.app.Activity() {
 
-    private lateinit var expressionView: TextView
     private lateinit var resultView: TextView
     private lateinit var preferences: android.content.SharedPreferences
     private var receiverRegistered = false
@@ -61,6 +63,7 @@ class MainActivity : android.app.Activity() {
     private var expression = ""
     private var lastEvaluated = false
     private var lastResult = "0"
+    private var memoryValue = 0.0
 
     // Reuse the formatter instead of allocating it on every keypad tap.
     private val numberFormatter by lazy(LazyThreadSafetyMode.NONE) {
@@ -69,20 +72,19 @@ class MainActivity : android.app.Activity() {
         }
     }
 
-    private val backgroundColor = Color.rgb(9, 14, 28)
-    private val surfaceColor = Color.rgb(20, 28, 47)
-    private val raisedColor = Color.rgb(31, 45, 70)
-    private val operatorColor = Color.rgb(38, 58, 84)
-    private val utilityColor = Color.rgb(67, 39, 55)
-    private val accentColor = Color.rgb(120, 235, 216)
-    private val primaryText = Color.rgb(246, 248, 255)
-    private val secondaryText = Color.rgb(143, 159, 184)
+    private val backgroundColor = Color.rgb(0, 0, 0)
+    private val panelColor = Color.rgb(32, 33, 36)
+    private val keySurfaceColor = Color.rgb(42, 45, 50)
+    private val memorySurfaceColor = Color.rgb(48, 50, 54)
+    private val accentColor = Color.rgb(66, 133, 244)
+    private val primaryText = Color.rgb(241, 243, 244)
+    private val secondaryText = Color.rgb(189, 193, 198)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = getSharedPreferences("numora_data", Context.MODE_PRIVATE)
         window.statusBarColor = backgroundColor
-        window.navigationBarColor = backgroundColor
+        window.navigationBarColor = panelColor
         window.decorView.systemUiVisibility = 0
         setContentView(createScreen())
         renderDisplay()
@@ -93,256 +95,215 @@ class MainActivity : android.app.Activity() {
     private fun createScreen(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(8))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(backgroundColor, Color.rgb(14, 26, 47))
-            )
+            setBackgroundColor(backgroundColor)
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             clipChildren = false
             clipToPadding = false
         }
 
-        val header = LinearLayout(this).apply {
+        // The four-dot launcher is the only control in the upper area.
+        val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
         }
-
-        val brandMark = TextView(this).apply {
-            text = "N"
-            textSize = 21f
-            setTextColor(Color.rgb(8, 24, 35))
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(accentColor, Color.rgb(91, 158, 247))
-            ).apply { cornerRadius = dp(16).toFloat() }
-            elevation = dp(3).toFloat()
-        }
-        header.addView(brandMark, LinearLayout.LayoutParams(dp(46), dp(46)).apply {
-            marginEnd = dp(11)
-        })
-
-        val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        brand.addView(TextView(this).apply {
-            text = "Numora"
-            textSize = 24f
-            setTextColor(primaryText)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = 0.015f
-        })
-        brand.addView(TextView(this).apply {
-            text = "SIMPLE  •  CLEAR  •  PRECISE"
-            textSize = 9f
-            setTextColor(secondaryText)
-            letterSpacing = 0.11f
-        })
-        header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val historyButton = smallAction("↶", "تاریخچه") { showHistory() }
-        header.addView(historyButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            marginStart = dp(7)
-        })
-        val updateButton = smallAction("↻", "بررسی به‌روزرسانی") {
-            checkForUpdates(silent = false)
-        }
-        header.addView(updateButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            marginStart = dp(7)
-        })
-        root.addView(header, LinearLayout.LayoutParams(
+        toolbar.addView(menuDotsButton(), LinearLayout.LayoutParams(dp(46), dp(46)))
+        root.addView(toolbar, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
         ))
 
-        val displayCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(17))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(24, 37, 61), Color.rgb(17, 26, 44))
-            ).apply {
-                cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.argb(90, 105, 198, 202))
-            }
-            elevation = dp(3).toFloat()
-        }
-
-        val displayTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        displayTop.addView(TextView(this).apply {
-            text = "محاسبه شما"
-            textSize = 13f
-            setTextColor(secondaryText)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val eraseButton = smallAction("⌫", "حذف آخرین رقم") { deleteLast() }
-        displayTop.addView(eraseButton, LinearLayout.LayoutParams(dp(42), dp(38)))
-        val copyButton = smallAction("کپی", "کپی نتیجه") { copyResult() }
-        displayTop.addView(copyButton, LinearLayout.LayoutParams(dp(58), dp(38)).apply {
-            marginStart = dp(8)
-        })
-        displayCard.addView(displayTop)
-
-        expressionView = TextView(this).apply {
-            text = "0"
-            textSize = 26f
-            setTextColor(primaryText)
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            textDirection = View.TEXT_DIRECTION_LTR
-            maxLines = 2
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(0, dp(20), 0, dp(5))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        displayCard.addView(expressionView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-
+        // Keep the display completely empty until the user presses "=".
         resultView = TextView(this).apply {
-            text = "= 0"
-            textSize = 37f
-            setTextColor(accentColor)
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            text = ""
+            textSize = 46f
+            setTextColor(primaryText)
+            gravity = Gravity.END or Gravity.BOTTOM
             textDirection = View.TEXT_DIRECTION_LTR
             maxLines = 1
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = -0.015f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setPadding(dp(24), 0, dp(28), dp(24))
         }
-        displayCard.addView(resultView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(60)
-        ))
-        root.addView(displayCard, LinearLayout.LayoutParams(
+        root.addView(resultView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ).apply {
-            topMargin = dp(16)
-            bottomMargin = dp(16)
-        })
+        ))
 
-        val modeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), 0, dp(3), dp(9))
+        val keypadPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(27), dp(20), dp(10))
+            background = GradientDrawable().apply {
+                setColor(panelColor)
+                setCornerRadii(floatArrayOf(
+                    dp(34).toFloat(), dp(34).toFloat(),
+                    dp(34).toFloat(), dp(34).toFloat(),
+                    0f, 0f, 0f, 0f
+                ))
+            }
+            clipChildren = false
+            clipToPadding = false
+            elevation = dp(8).toFloat()
         }
-        modeRow.addView(TextView(this).apply {
-            text = "استاندارد"
-            textSize = 12f
-            setTextColor(primaryText)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        modeRow.addView(TextView(this).apply {
-            text = "●  پیش‌نمایش زنده"
-            textSize = 10f
-            setTextColor(accentColor)
-            letterSpacing = 0.015f
-        })
-        root.addView(modeRow)
 
-        val rows = listOf(
-            listOf("AC", "()", "%", "÷"),
-            listOf("7", "8", "9", "×"),
-            listOf("4", "5", "6", "−"),
-            listOf("1", "2", "3", "+"),
-            listOf("±", "0", ".", "=")
-        )
+        keypadPanel.addView(keyRow(listOf("MC", "M+", "M−", "MR")))
+        keypadPanel.addView(keyRow(listOf("C", "÷", "×", "⌫")))
+        keypadPanel.addView(keyRow(listOf("7", "8", "9", "−")))
+        keypadPanel.addView(keyRow(listOf("4", "5", "6", "+")))
+        keypadPanel.addView(bottomKeyArea())
 
-        val keypad = LinearLayout(this).apply {
+        root.addView(keypadPanel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        return root
+    }
+
+    private fun menuDotsButton(): View {
+        return object : View(this) {
+            private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(205, 208, 212)
+                style = Paint.Style.FILL
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val centerX = width / 2f
+                val centerY = height / 2f
+                val offset = dp(5).toFloat()
+                val radius = dp(2).toFloat()
+                canvas.drawCircle(centerX - offset, centerY - offset, radius, dotPaint)
+                canvas.drawCircle(centerX + offset, centerY - offset, radius, dotPaint)
+                canvas.drawCircle(centerX - offset, centerY + offset, radius, dotPaint)
+                canvas.drawCircle(centerX + offset, centerY + offset, radius, dotPaint)
+            }
+        }.apply {
+            contentDescription = "منوی برنامه"
+            isClickable = true
+            isFocusable = true
+            background = rippleRounded(Color.TRANSPARENT, dp(23), Color.TRANSPARENT)
+            setOnClickListener { showMainMenu(this) }
+        }
+    }
+
+    private fun showMainMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add("تاریخچه محاسبات").setOnMenuItemClickListener {
+                showHistory()
+                true
+            }
+            menu.add("کپی نتیجه").setOnMenuItemClickListener {
+                copyResult()
+                true
+            }
+            menu.add("تغییر علامت عدد  ±").setOnMenuItemClickListener {
+                toggleSign()
+                renderDisplay()
+                true
+            }
+            menu.add("بررسی به‌روزرسانی").setOnMenuItemClickListener {
+                checkForUpdates(silent = false)
+                true
+            }
+            menu.add("درباره Numora").setOnMenuItemClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Numora")
+                    .setMessage("ماشین‌حساب ساده و دقیق\nنسخه ${BuildConfig.VERSION_NAME}")
+                    .setPositiveButton("باشه", null)
+                    .show()
+                true
+            }
+        }.show()
+    }
+
+    private fun keyRow(labels: List<String>, bottomGap: Int = 9): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+        }
+        labels.forEach { label ->
+            row.addView(calculatorButton(label), LinearLayout.LayoutParams(
+                0, dp(68), 1f
+            ).apply {
+                marginStart = dp(5)
+                marginEnd = dp(5)
+                bottomMargin = dp(bottomGap)
+            })
+        }
+        return row
+    }
+
+    private fun bottomKeyArea(): LinearLayout {
+        val area = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        val leftKeys = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
         }
-        rows.forEach { row ->
-            val rowLayout = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                clipChildren = false
-                clipToPadding = false
-            }
-            row.forEach { key ->
-                val button = calculatorButton(key)
-                rowLayout.addView(button, LinearLayout.LayoutParams(
-                    0, dp(62), 1f
-                ).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(4)
-                    bottomMargin = dp(8)
-                })
-            }
-            keypad.addView(rowLayout)
-        }
-        root.addView(keypad, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
+        leftKeys.addView(keyRow(listOf("1", "2", "3")))
+        leftKeys.addView(keyRow(listOf("%", "0", "."), bottomGap = 0))
+        area.addView(leftKeys, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 3f))
 
-        root.addView(TextView(this).apply {
-            text = "NUMORA  •  YOUR EVERYDAY CALCULATOR"
-            textSize = 8f
-            letterSpacing = 0.13f
-            setTextColor(Color.rgb(99, 117, 145))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, dp(1))
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(18)
-        ))
-
-        return root
+        area.addView(calculatorButton("="), LinearLayout.LayoutParams(
+            0, dp(145), 1f
+        ).apply {
+            marginStart = dp(5)
+            marginEnd = dp(5)
+            bottomMargin = 0
+        })
+        return area
     }
 
     private fun calculatorButton(label: String): TextView {
         val isEquals = label == "="
-        val isOperator = label in listOf("÷", "×", "−", "+", "%", "()", "±")
-        val isUtility = label == "AC"
+        val isMemory = label in listOf("MC", "M+", "M−", "MR")
+        val isBlueAction = label in listOf("C", "÷", "×", "⌫", "−", "+")
         val fill = when {
             isEquals -> accentColor
-            isUtility -> utilityColor
-            isOperator -> operatorColor
-            else -> surfaceColor
+            isMemory -> memorySurfaceColor
+            else -> keySurfaceColor
         }
         val text = when {
-            isEquals -> Color.rgb(8, 29, 34)
-            isUtility -> Color.rgb(255, 157, 177)
-            isOperator -> accentColor
+            isEquals -> Color.WHITE
+            isMemory -> secondaryText
+            isBlueAction -> accentColor
             else -> primaryText
         }
 
         return TextView(this).apply {
             this.text = label
-            textSize = when (label) {
-                "AC" -> 15f
-                "()" -> 21f
-                else -> 24f
+            textSize = when {
+                isEquals -> 40f
+                isMemory -> 17f
+                label == "⌫" -> 28f
+                isBlueAction -> 29f
+                else -> 27f
             }
             setTextColor(text)
             gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            val radius = if (isEquals) dp(27) else dp(60)
             background = rippleRounded(
                 fill,
-                dp(21),
-                if (isEquals) Color.argb(80, 255, 255, 255) else Color.argb(38, 180, 205, 230)
+                radius,
+                if (isEquals) Color.argb(75, 255, 255, 255) else Color.argb(24, 255, 255, 255)
             )
-            elevation = dp(if (isEquals) 4 else 1).toFloat()
+            elevation = dp(if (isEquals) 3 else 1).toFloat()
             isClickable = true
             isFocusable = true
+            contentDescription = when (label) {
+                "⌫" -> "حذف آخرین رقم"
+                "M−" -> "کم کردن از حافظه"
+                "M+" -> "اضافه کردن به حافظه"
+                "MC" -> "پاک کردن حافظه"
+                "MR" -> "فراخوانی حافظه"
+                else -> label
+            }
             setOnClickListener { onKey(label) }
-        }
-    }
-
-    private fun smallAction(label: String, description: String, action: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = label
-            contentDescription = description
-            textSize = if (label == "کپی") 12f else 20f
-            setTextColor(if (label == "کپی") accentColor else primaryText)
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            background = rippleRounded(raisedColor, dp(15), Color.argb(44, 170, 197, 226))
-            elevation = dp(1).toFloat()
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
         }
     }
 
@@ -357,7 +318,7 @@ class MainActivity : android.app.Activity() {
             cornerRadius = radius.toFloat()
         }
         return RippleDrawable(
-            ColorStateList.valueOf(Color.argb(42, 255, 255, 255)),
+            ColorStateList.valueOf(Color.argb(48, 255, 255, 255)),
             content,
             mask
         )
@@ -365,12 +326,22 @@ class MainActivity : android.app.Activity() {
 
     private fun onKey(key: String) {
         when (key) {
-            "AC" -> {
+            "C", "AC" -> {
                 expression = ""
                 lastEvaluated = false
             }
             "=" -> calculateAndCommit()
             "⌫" -> deleteLast()
+            "MC" -> {
+                memoryValue = 0.0
+                Toast.makeText(this, "حافظه پاک شد", Toast.LENGTH_SHORT).show()
+            }
+            "M+" -> changeMemory(1.0)
+            "M−" -> changeMemory(-1.0)
+            "MR" -> {
+                expression = formatNumber(memoryValue).replace(",", "")
+                lastEvaluated = false
+            }
             "()" -> {
                 if (lastEvaluated) lastEvaluated = false
                 val opens = expression.count { it == '(' }
@@ -389,6 +360,22 @@ class MainActivity : android.app.Activity() {
             else -> appendDigit(key)
         }
         renderDisplay()
+    }
+
+    private fun changeMemory(direction: Double) {
+        val value = if (lastEvaluated) {
+            lastResult.replace(",", "").toDoubleOrNull()
+        } else if (expression.isNotBlank()) {
+            runCatching { ExpressionParser(expression).parse() }.getOrNull()
+        } else {
+            null
+        }
+        if (value == null || !value.isFinite()) {
+            Toast.makeText(this, "ابتدا یک عدد یا نتیجه وارد کن", Toast.LENGTH_SHORT).show()
+            return
+        }
+        memoryValue += direction * value
+        Toast.makeText(this, "حافظه به‌روز شد", Toast.LENGTH_SHORT).show()
     }
 
     private fun appendDigit(digit: String) {
@@ -481,43 +468,8 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun renderDisplay() {
-        expressionView.text = if (expression.isEmpty()) "0" else expression
-
-        // Avoid parsing incomplete input (for example, immediately after an operator).
-        if (lastEvaluated) {
-            resultView.text = "= $lastResult"
-            return
-        }
-        if (expression.isBlank()) {
-            resultView.text = "= 0"
-            return
-        }
-        if (!isPreviewReady(expression)) {
-            resultView.text = " "
-            return
-        }
-
-        val preview = try {
-            formatNumber(ExpressionParser(expression).parse())
-        } catch (_: Exception) {
-            ""
-        }
-        resultView.text = if (preview.isEmpty()) " " else "= $preview"
-    }
-
-    private fun isPreviewReady(value: String): Boolean {
-        var depth = 0
-        for (character in value) {
-            when (character) {
-                '(' -> depth++
-                ')' -> {
-                    depth--
-                    if (depth < 0) return false
-                }
-            }
-        }
-        val last = value.lastOrNull() ?: return false
-        return depth == 0 && (last.isDigit() || last == ')' || last == '%')
+        // Intentionally keep the calculator display empty while entering an expression.
+        resultView.text = if (lastEvaluated) lastResult else ""
     }
 
     private fun formatNumber(number: Double): String {

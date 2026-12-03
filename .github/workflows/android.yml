@@ -185,7 +185,7 @@ jobs:
           test -n "$VERSION_CODE"
           TAG="v$VERSION_NAME"
 
-          NOTES=$(printf 'Numora Smart Calculator Android release.\n\nWhat’s new:\n- Refined dark interface with a clearer display and result hierarchy.\n- Redesigned calculator keys with improved contrast, rounded surfaces and touch feedback.\n- Updated Numora brand header and quick actions.\n\nApp version: %s\nVersion code: %s\nPackage: com.mobin.numora\nMinimum Android: 5.0 (API 21)\nRelease tag: %s\nAPK file: app-release.apk\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$TAG" "$GITHUB_SHA")
+          NOTES=$(printf 'Numora Smart Calculator Android release.\n\nWhat’s new:\n- Minimal full-screen calculator layout with no title bar.\n- Display remains blank during entry and shows the answer only after pressing equals.\n- More orderly circular keys with a tall equals key, memory controls and a four-dot menu for secondary actions.\n\nApp version: %s\nVersion code: %s\nPackage: com.mobin.numora\nMinimum Android: 5.0 (API 21)\nRelease tag: %s\nAPK file: app-release.apk\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$TAG" "$GITHUB_SHA")
 
           if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
             while IFS= read -r asset; do
