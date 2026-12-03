@@ -15,9 +15,11 @@ import java.net.URL
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -67,12 +69,14 @@ class MainActivity : android.app.Activity() {
         }
     }
 
-    private val backgroundColor = Color.rgb(11, 16, 32)
-    private val surfaceColor = Color.rgb(20, 29, 48)
-    private val raisedColor = Color.rgb(31, 43, 66)
-    private val accentColor = Color.rgb(109, 224, 208)
-    private val primaryText = Color.rgb(245, 247, 252)
-    private val secondaryText = Color.rgb(144, 158, 181)
+    private val backgroundColor = Color.rgb(9, 14, 28)
+    private val surfaceColor = Color.rgb(20, 28, 47)
+    private val raisedColor = Color.rgb(31, 45, 70)
+    private val operatorColor = Color.rgb(38, 58, 84)
+    private val utilityColor = Color.rgb(67, 39, 55)
+    private val accentColor = Color.rgb(120, 235, 216)
+    private val primaryText = Color.rgb(246, 248, 255)
+    private val secondaryText = Color.rgb(143, 159, 184)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,9 +93,14 @@ class MainActivity : android.app.Activity() {
     private fun createScreen(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            setBackgroundColor(backgroundColor)
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(backgroundColor, Color.rgb(14, 26, 47))
+            )
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
         }
 
         val header = LinearLayout(this).apply {
@@ -99,32 +108,49 @@ class MainActivity : android.app.Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        val brandMark = TextView(this).apply {
+            text = "N"
+            textSize = 21f
+            setTextColor(Color.rgb(8, 24, 35))
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(accentColor, Color.rgb(91, 158, 247))
+            ).apply { cornerRadius = dp(16).toFloat() }
+            elevation = dp(3).toFloat()
+        }
+        header.addView(brandMark, LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+            marginEnd = dp(11)
+        })
+
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         brand.addView(TextView(this).apply {
             text = "Numora"
-            textSize = 25f
+            textSize = 24f
             setTextColor(primaryText)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = 0.01f
+            letterSpacing = 0.015f
         })
         brand.addView(TextView(this).apply {
-            text = "ماشین‌حساب هوشمند"
-            textSize = 12f
+            text = "SIMPLE  •  CLEAR  •  PRECISE"
+            textSize = 9f
             setTextColor(secondaryText)
+            letterSpacing = 0.11f
         })
         header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        val historyButton = smallAction("↶", "تاریخچه") { showHistory() }
+        header.addView(historyButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            marginStart = dp(7)
+        })
         val updateButton = smallAction("↻", "بررسی به‌روزرسانی") {
             checkForUpdates(silent = false)
         }
-        header.addView(updateButton, LinearLayout.LayoutParams(dp(44), dp(46)).apply {
-            marginStart = dp(6)
-        })
-        val historyButton = smallAction("↶", "تاریخچه") { showHistory() }
-        header.addView(historyButton, LinearLayout.LayoutParams(dp(48), dp(46)).apply {
-            marginStart = dp(6)
+        header.addView(updateButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            marginStart = dp(7)
         })
         root.addView(header, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
@@ -132,9 +158,17 @@ class MainActivity : android.app.Activity() {
 
         val displayCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = rounded(surfaceColor, dp(26))
+            setPadding(dp(20), dp(16), dp(20), dp(17))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(24, 37, 61), Color.rgb(17, 26, 44))
+            ).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.argb(90, 105, 198, 202))
+            }
+            elevation = dp(3).toFloat()
         }
+
         val displayTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -143,23 +177,27 @@ class MainActivity : android.app.Activity() {
             text = "محاسبه شما"
             textSize = 13f
             setTextColor(secondaryText)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
         val eraseButton = smallAction("⌫", "حذف آخرین رقم") { deleteLast() }
         displayTop.addView(eraseButton, LinearLayout.LayoutParams(dp(42), dp(38)))
         val copyButton = smallAction("کپی", "کپی نتیجه") { copyResult() }
         displayTop.addView(copyButton, LinearLayout.LayoutParams(dp(58), dp(38)).apply {
-            marginStart = dp(7)
+            marginStart = dp(8)
         })
         displayCard.addView(displayTop)
 
         expressionView = TextView(this).apply {
             text = "0"
-            textSize = 22f
+            textSize = 26f
             setTextColor(primaryText)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_LTR
             maxLines = 2
-            setPadding(0, dp(24), 0, dp(8))
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(20), 0, dp(5))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         displayCard.addView(expressionView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -167,30 +205,42 @@ class MainActivity : android.app.Activity() {
 
         resultView = TextView(this).apply {
             text = "= 0"
-            textSize = 36f
+            textSize = 37f
             setTextColor(accentColor)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_LTR
             maxLines = 1
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = -0.015f
         }
         displayCard.addView(resultView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(60)
         ))
         root.addView(displayCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply {
-            topMargin = dp(18)
-            bottomMargin = dp(18)
+            topMargin = dp(16)
+            bottomMargin = dp(16)
         })
 
-        val modeLabel = TextView(this).apply {
-            text = "استاندارد"
-            textSize = 13f
-            setTextColor(secondaryText)
-            setPadding(dp(4), 0, 0, dp(10))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3), 0, dp(3), dp(9))
         }
-        root.addView(modeLabel)
+        modeRow.addView(TextView(this).apply {
+            text = "استاندارد"
+            textSize = 12f
+            setTextColor(primaryText)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modeRow.addView(TextView(this).apply {
+            text = "●  پیش‌نمایش زنده"
+            textSize = 10f
+            setTextColor(accentColor)
+            letterSpacing = 0.015f
+        })
+        root.addView(modeRow)
 
         val rows = listOf(
             listOf("AC", "()", "%", "÷"),
@@ -202,10 +252,14 @@ class MainActivity : android.app.Activity() {
 
         val keypad = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
         rows.forEach { row ->
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
             }
             row.forEach { key ->
                 val button = calculatorButton(key)
@@ -224,13 +278,15 @@ class MainActivity : android.app.Activity() {
         ))
 
         root.addView(TextView(this).apply {
-            text = "NUMORA  •  SIMPLE, CLEAR, PRECISE"
-            textSize = 9f
-            letterSpacing = 0.12f
-            setTextColor(Color.rgb(89, 105, 132))
+            text = "NUMORA  •  YOUR EVERYDAY CALCULATOR"
+            textSize = 8f
+            letterSpacing = 0.13f
+            setTextColor(Color.rgb(99, 117, 145))
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(2))
-        })
+            setPadding(0, dp(3), 0, dp(1))
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(18)
+        ))
 
         return root
     }
@@ -241,19 +297,33 @@ class MainActivity : android.app.Activity() {
         val isUtility = label == "AC"
         val fill = when {
             isEquals -> accentColor
-            isUtility -> Color.rgb(55, 66, 88)
-            isOperator -> raisedColor
+            isUtility -> utilityColor
+            isOperator -> operatorColor
             else -> surfaceColor
         }
-        val text = if (isEquals) backgroundColor else primaryText
+        val text = when {
+            isEquals -> Color.rgb(8, 29, 34)
+            isUtility -> Color.rgb(255, 157, 177)
+            isOperator -> accentColor
+            else -> primaryText
+        }
 
         return TextView(this).apply {
             this.text = label
-            textSize = if (label == "AC") 17f else 23f
+            textSize = when (label) {
+                "AC" -> 15f
+                "()" -> 21f
+                else -> 24f
+            }
             setTextColor(text)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            background = rounded(fill, dp(20))
+            background = rippleRounded(
+                fill,
+                dp(21),
+                if (isEquals) Color.argb(80, 255, 255, 255) else Color.argb(38, 180, 205, 230)
+            )
+            elevation = dp(if (isEquals) 4 else 1).toFloat()
             isClickable = true
             isFocusable = true
             setOnClickListener { onKey(label) }
@@ -268,11 +338,29 @@ class MainActivity : android.app.Activity() {
             setTextColor(if (label == "کپی") accentColor else primaryText)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            background = rounded(raisedColor, dp(14))
+            background = rippleRounded(raisedColor, dp(15), Color.argb(44, 170, 197, 226))
+            elevation = dp(1).toFloat()
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
         }
+    }
+
+    private fun rippleRounded(color: Int, radius: Int, strokeColor: Int): RippleDrawable {
+        val content = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+            setStroke(dp(1), strokeColor)
+        }
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radius.toFloat()
+        }
+        return RippleDrawable(
+            ColorStateList.valueOf(Color.argb(42, 255, 255, 255)),
+            content,
+            mask
+        )
     }
 
     private fun onKey(key: String) {
