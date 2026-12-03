@@ -468,8 +468,9 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun renderDisplay() {
-        // Intentionally keep the calculator display empty while entering an expression.
-        resultView.text = if (lastEvaluated) lastResult else ""
+        // Show the entered expression while typing, but never preview the answer.
+        // The calculated result appears only after the user presses "=".
+        resultView.text = if (lastEvaluated) lastResult else expression
     }
 
     private fun formatNumber(number: Double): String {
