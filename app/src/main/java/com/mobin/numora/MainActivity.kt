@@ -132,11 +132,11 @@ class MainActivity : android.app.Activity() {
             setPadding(dp(20), dp(27), dp(20), dp(10))
             background = GradientDrawable().apply {
                 setColor(panelColor)
-                cornerRadii = floatArrayOf(
+                setCornerRadii(floatArrayOf(
                     dp(34).toFloat(), dp(34).toFloat(),
                     dp(34).toFloat(), dp(34).toFloat(),
                     0f, 0f, 0f, 0f
-                )
+                ))
             }
             clipChildren = false
             clipToPadding = false
@@ -470,21 +470,6 @@ class MainActivity : android.app.Activity() {
     private fun renderDisplay() {
         // Intentionally keep the calculator display empty while entering an expression.
         resultView.text = if (lastEvaluated) lastResult else ""
-    }
-
-    private fun isPreviewReady(value: String): Boolean {
-        var depth = 0
-        for (character in value) {
-            when (character) {
-                '(' -> depth++
-                ')' -> {
-                    depth--
-                    if (depth < 0) return false
-                }
-            }
-        }
-        val last = value.lastOrNull() ?: return false
-        return depth == 0 && (last.isDigit() || last == ')' || last == '%')
     }
 
     private fun formatNumber(number: Double): String {
