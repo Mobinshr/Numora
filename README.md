@@ -2,19 +2,19 @@
 
 **Numora — Smart Calculator** is a lightweight native Android calculator.
 
-**Current release:** 1.0.7 (versionCode 8).  
-**Release tag:** `v1.0.7`  
+**Current release:** 1.0.8 (versionCode 9).  
+**Release tag:** `v1.0.8`  
 **Release APK:** `app-release.apk`
 
 ## Features
 
 - Standard arithmetic with operator precedence and parentheses
-- Result is shown only after pressing equals
+- Entered expression is visible while typing; the calculated result appears only after pressing equals
 - Percentage and sign toggle (sign control is available from the four-dot menu)
 - Four memory keys (MC, M+, M−, MR) and calculation history stored locally (last 30 calculations)
 - In-app updater validates the official package ID, version code and SHA-256 digest before opening Android's installer; downloaded update files are cleaned after package replacement
 - Copy result to clipboard
-- Minimal full-screen black layout, blank display during entry, aligned circular keypad, tall equals key, and a four-dot menu for history, copy, sign toggle and updates
+- Minimal full-screen black layout, expression display without live-answer preview, aligned circular keypad, tall equals key, and a four-dot menu for history, copy, sign toggle and updates
 - Minimum Android 5.0 (API 21)
 - Package: `com.mobin.numora`
 
