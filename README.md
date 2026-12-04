@@ -15,7 +15,7 @@
 - In-app updater validates the official package ID, version code and SHA-256 digest before opening Android's installer; downloaded update files are cleaned after package replacement
 - Copy result to clipboard
 - Minimal full-screen black layout, expression display without live-answer preview, aligned circular keypad, tall equals key, and a custom animated four-dot menu with smooth touch feedback
-- Minimum Android 6.0 (API 23)
+- Minimum Android 8.0 (API 26)
 - Package: `com.mobin.numora`
 
 Built with Kotlin and native Android Views. No WebView and no third-party runtime libraries.
