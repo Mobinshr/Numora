@@ -803,7 +803,7 @@ class MainActivity : android.app.Activity() {
                             .putString("pending_update_package", remotePackage)
                             .putLong("pending_update_version_code", remoteVersionCode)
                             .apply()
-                        showUpdateDialog(remoteVersion, releaseBody, downloadUrl)
+                        showUpdateDialog(releaseBody, downloadUrl)
                     } else if (!silent) {
                         Toast.makeText(this, "Numora به‌روز است", Toast.LENGTH_SHORT).show()
                     }
@@ -831,26 +831,49 @@ class MainActivity : android.app.Activity() {
         return false
     }
 
-    private fun showUpdateDialog(version: String, releaseBody: String, downloadUrl: String) {
+    private fun showUpdateDialog(releaseBody: String, downloadUrl: String) {
         if (updateDialogShowing) return
         updateDialogShowing = true
-        val notes = releaseBody.lineSequence()
-            .filterNot {
-                it.trim().startsWith("App version:", true) ||
-                    it.trim().startsWith("Version code:", true) ||
-                    it.trim().startsWith("Package:", true) ||
-                    it.trim().startsWith("Minimum Android:", true) ||
-                    it.trim().startsWith("Commit:", true)
-            }
-            .joinToString("\n").trim().ifBlank { "بهبود عملکرد و رفع اشکالات" }
+        val notes = extractReleaseNotes(releaseBody)
 
         AlertDialog.Builder(this)
-            .setTitle("نسخه جدید Numora")
-            .setMessage("نسخه $version منتشر شده است.\n\n$notes\n\nمایلی آن را دریافت و نصب کنی؟")
+            .setTitle("تغییرات نسخهٔ جدید")
+            .setMessage(notes)
             .setPositiveButton("دانلود و نصب") { _, _ -> requestInstallPermissionAndDownload(downloadUrl) }
             .setNegativeButton("بعداً", null)
             .setOnDismissListener { updateDialogShowing = false }
             .show()
+    }
+
+    private fun extractReleaseNotes(body: String): String {
+        val lines = body.lineSequence().toList()
+        val changesHeaderIndex = lines.indexOfFirst { line ->
+            line.trim().matches(
+                Regex("""#{1,6}\s*(?:تغییرات|changes|what's changed)\s*""", RegexOption.IGNORE_CASE)
+            )
+        }
+        if (changesHeaderIndex >= 0) {
+            val changes = lines.drop(changesHeaderIndex + 1)
+                .takeWhile { !it.trim().startsWith("#") }
+                .joinToString("\n")
+                .trim()
+            if (changes.isNotBlank()) return changes
+        }
+        return lines.map { it.trim() }
+            .filter { line ->
+                val normalized = line.removePrefix("- ").removePrefix("* ").replace("**", "").trim()
+                line.isNotBlank() && !line.startsWith("#") && normalized.isNotBlank() &&
+                    !normalized.startsWith("App version:", true) &&
+                    !normalized.startsWith("Version code:", true) &&
+                    !normalized.startsWith("Package:", true) &&
+                    !normalized.startsWith("Minimum Android:", true) &&
+                    !normalized.startsWith("Release tag:", true) &&
+                    !normalized.startsWith("APK file:", true) &&
+                    !normalized.startsWith("Commit:", true) &&
+                    !normalized.startsWith("Numora Smart Calculator Android release", true)
+            }
+            .joinToString("\n")
+            .ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." }
     }
 
     private fun requestInstallPermissionAndDownload(downloadUrl: String) {
